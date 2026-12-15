@@ -38,7 +38,9 @@ fun ShopScreen(
     onCart: () -> Unit = {},
     onDetails: (Long) -> Unit = {},
     onCheckout: () -> Unit = {},
-    onOrders: () -> Unit = {}
+    onOrders: () -> Unit = {},
+    onProfile: () -> Unit = {},
+    onRefresh: () -> Unit = {}
 ) {
     // Navigation is small UI state, saved separately from the ViewModel's shop data.
     val catalogScroll = rememberLazyListState()
@@ -68,6 +70,8 @@ fun ShopScreen(
                 )
                 NavigationBarItem(selected = false, onClick = onOrders,
                     icon = { Text("✓") }, label = { Text("Заказы") }, modifier = Modifier.testTag("nav_orders"))
+                NavigationBarItem(selected = false, onClick = onProfile,
+                    icon = { Text("◎") }, label = { Text("Профиль") }, modifier = Modifier.testTag("nav_profile"))
             }
         }
     ) { innerPadding ->
@@ -101,6 +105,17 @@ fun ShopScreen(
                         }
                     }
                 } else {
+                    item(key = "remote_state") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(if (state.signedIn) "Вы вошли в аккаунт" else "Гость · каталог, избранное и корзина доступны без входа")
+                            Text("Цены в USD · учебный магазин без реальных платежей", style = MaterialTheme.typography.bodySmall)
+                            if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            state.catalogError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                            if (!state.loading && state.products.isEmpty() && state.catalogError == null) Text("Каталог пока пуст")
+                            OutlinedButton(onClick = onRefresh, enabled = !state.loading) { Text("Обновить каталог") }
+                            if (state.products.isNotEmpty()) Text("Товары сохранены на устройстве и доступны офлайн", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     item(key = "banner") { CatalogBanner() }
                     item(key = "search") { ProductSearchField(state.query, onQueryChange) }
                     item(key = "categories") { CategoryFilterRow(state.category, onCategoryChange) }

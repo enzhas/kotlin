@@ -13,7 +13,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
-                ShopRoute()
+                ShopRoute(openOrders = intent.getBooleanExtra("open_orders", false))
             }
         }
     }

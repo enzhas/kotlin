@@ -13,3 +13,11 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+**/build/
+backend/*.sqlite*
+backend/__pycache__/
+.env
+*.jks
+*.keystore
+/.gradle-user/

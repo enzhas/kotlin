@@ -3,16 +3,26 @@ package com.example.myapplication.viewmodel
 import com.example.myapplication.model.CartItem
 import com.example.myapplication.model.Product
 import com.example.myapplication.model.ProductCategory
-import com.example.myapplication.model.ShopCatalog
+import com.example.myapplication.data.UserProfile
+import com.example.myapplication.data.OrderWithLines
 
 data class ShopUiState(
-    val products: List<Product> = ShopCatalog.products,
+    val products: List<Product> = emptyList(),
     val query: String = "",
     val category: ProductCategory? = null,
     val favoriteIds: Set<Long> = emptySet(),
     val favoritesOnly: Boolean = false,
     val cart: Map<Long, Int> = emptyMap(),
-    val orderTotals: List<Long> = emptyList()
+    val orders: List<OrderWithLines> = emptyList(),
+    val signedIn: Boolean = false,
+    val profile: UserProfile? = null,
+    val profileLoading: Boolean = false,
+    val authLoading: Boolean = false,
+    val loading: Boolean = false,
+    val submitting: Boolean = false,
+    val message: String? = null,
+    val catalogError: String? = null,
+    val profileError: String? = null
 ) {
     val visibleProducts: List<Product>
         get() = products.filter { product ->

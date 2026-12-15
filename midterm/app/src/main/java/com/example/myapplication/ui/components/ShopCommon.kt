@@ -35,8 +35,8 @@ fun categoryLabel(category: ProductCategory?): Int = when (category) {
 @Composable
 fun priceText(amount: Long): String {
     // This formatter is a UI helper; it can be recreated after rotation.
-    val formatter = remember { NumberFormat.getIntegerInstance(Locale.forLanguageTag("ru-KZ")) }
-    return stringResource(R.string.price_tenge, formatter.format(amount))
+    val formatter = remember { NumberFormat.getNumberInstance(Locale.forLanguageTag("ru-KZ")).apply { minimumFractionDigits = 2; maximumFractionDigits = 2 } }
+    return stringResource(R.string.price_tenge, formatter.format(amount / 100.0))
 }
 
 @Composable

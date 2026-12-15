@@ -19,9 +19,15 @@ import com.example.myapplication.ui.components.*
 import com.example.myapplication.viewmodel.ShopViewModel
 
 @Composable
-fun ShopRoute(viewModel: ShopViewModel = viewModel()) {
+fun ShopRoute(openOrders: Boolean = false, viewModel: ShopViewModel = viewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val nav = rememberNavController()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(state.message) {
+        state.message?.let { snackbar.showSnackbar(it); viewModel.clearMessage() }
+    }
+    LaunchedEffect(openOrders) { if (openOrders) nav.navigate("orders") { launchSingleTop = true } }
+    Box(Modifier.fillMaxSize()) {
     fun catalog() { nav.navigate("catalog") { popUpTo("catalog"); launchSingleTop = true } }
     NavHost(navController = nav, startDestination = "catalog") {
         for (route in listOf("catalog", "cart")) {
@@ -32,8 +38,11 @@ fun ShopRoute(viewModel: ShopViewModel = viewModel()) {
                     showCart = route == "cart", onCatalog = { catalog() },
                     onCart = { nav.navigate("cart") { launchSingleTop = true } },
                     onDetails = { nav.navigate("product/$it") },
-                    onCheckout = { nav.navigate("checkout") },
-                    onOrders = { nav.navigate("orders") { launchSingleTop = true } })
+                    onCheckout = { nav.navigate(if (state.signedIn) "checkout" else "profile") },
+                    onOrders = { nav.navigate("orders") { launchSingleTop = true } },
+                    onProfile = { nav.navigate("profile") { launchSingleTop = true } },
+                    onRefresh = { viewModel.refresh(force = true) })
+                LaunchedEffect(route) { if (route == "catalog") viewModel.refresh() }
             }
         }
         composable("product/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
@@ -44,7 +53,7 @@ fun ShopRoute(viewModel: ShopViewModel = viewModel()) {
                     Text(product.name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Text(product.description, style = MaterialTheme.typography.titleMedium)
                     Text(priceText(product.price), style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
-                    Text("Учебный каталог • Доставка по Алматы • Оплата при получении")
+                    Text("Учебный каталог • Цены в USD • Без реальных платежей")
                     Text("Проверьте модель, комплектацию и стоимость перед добавлением в корзину. Избранное поможет сохранить товары для сравнения.")
                     OutlinedButton(onClick = { viewModel.toggleFavorite(product.id) }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (product.id in state.favoriteIds) "Убрать из избранного" else "В избранное")
@@ -65,7 +74,12 @@ fun ShopRoute(viewModel: ShopViewModel = viewModel()) {
             val valid = remember(name, phone, address) { ShopViewModel.validDelivery(name, phone, address) }
             ShopPage("Оформление заказа", { nav.popBackStack() }) {
                 Text("Доставка по Алматы", style = MaterialTheme.typography.headlineMedium)
-                Text("Демо-заказ: данные никуда не отправляются. Оплата при получении.")
+                if (!state.signedIn) {
+                    Text("Для оформления заказа войдите в аккаунт.")
+                    Button(onClick = { nav.navigate("profile") }) { Text("Войти") }
+                    return@ShopPage
+                }
+                Text("Заказ сохраняется офлайн и отправляется на учебный сервер при появлении сети. Реальная доставка не выполняется.")
                 OutlinedTextField(name, { name = it }, label = { Text("Имя получателя") }, singleLine = true,
                     isError = attempted && name.trim().length < 2, modifier = Modifier.fillMaxWidth().testTag("delivery_name"))
                 OutlinedTextField(phone, { phone = it }, label = { Text("Телефон (10–15 цифр)") }, singleLine = true,
@@ -79,20 +93,37 @@ fun ShopRoute(viewModel: ShopViewModel = viewModel()) {
                 Text("Доставка бесплатно • Оплата при получении")
                 Button(onClick = {
                     attempted = true
-                    if (viewModel.placeOrder(name, phone, address)) nav.navigate("orders") { popUpTo("catalog") }
-                }, enabled = state.cartCount > 0, modifier = Modifier.fillMaxWidth().testTag("place_order")) { Text("Подтвердить демо-заказ") }
+                    viewModel.placeOrder(name, phone, address) { nav.navigate("orders") { popUpTo("catalog") } }
+                }, enabled = state.cartCount > 0 && !state.submitting && state.signedIn, modifier = Modifier.fillMaxWidth().testTag("place_order")) { Text(if (state.submitting) "Сохранение…" else "Сохранить и отправить заказ") }
             }
+        }
+        composable("profile") {
+            ProfileScreen(state, viewModel::authenticate, viewModel::logout, viewModel::refreshProfile,
+                onBack = { catalog() }, onOrders = { nav.navigate("orders") })
         }
         composable("orders") {
             ShopPage("Мои заказы", { catalog() }) {
-                Text("История демо-заказов", style = MaterialTheme.typography.headlineMedium)
-                if (state.orderTotals.isEmpty()) Text("Заказов пока нет. Выберите товары в каталоге и оформите доставку.")
-                state.orderTotals.withIndex().reversed().forEach { (index, total) ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Заказ №${index + 1}", style = MaterialTheme.typography.titleLarge)
-                            Text("Принят • Демо • Оплата при получении")
-                            Text(priceText(total), style = MaterialTheme.typography.titleMedium)
+                Text("История заказов", style = MaterialTheme.typography.headlineMedium)
+                if (!state.signedIn) {
+                    Text("Войдите, чтобы просматривать свои заказы. Корзина и избранное доступны гостям.")
+                    Button(onClick = { nav.navigate("profile") }) { Text("Войти / Регистрация") }
+                } else {
+                    if (state.orders.isEmpty()) Text("Заказов пока нет. Выберите товары и оформите заказ.")
+                    OutlinedButton(onClick = viewModel::retryOrders) { Text("Повторить синхронизацию") }
+                    state.orders.forEach { entry ->
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Заказ ${entry.order.id.take(8)}", style = MaterialTheme.typography.titleLarge)
+                                Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.order.createdAt)))
+                                Text(when (entry.order.status) {
+                                    "ACCEPTED" -> "Принят сервером"
+                                    "FAILED" -> "Отклонён сервером"
+                                    else -> "Сохранён на устройстве · ожидает отправки"
+                                })
+                                if (entry.order.error.isNotBlank()) Text(entry.order.error, color = MaterialTheme.colorScheme.error)
+                                entry.lines.forEach { line -> Text("${line.name} × ${line.quantity}") }
+                                Text(priceText(entry.order.total), style = MaterialTheme.typography.titleMedium)
+                            }
                         }
                     }
                 }
@@ -100,10 +131,12 @@ fun ShopRoute(viewModel: ShopViewModel = viewModel()) {
             }
         }
     }
+    SnackbarHost(snackbar, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding())
+    }
 }
 
 @Composable
-private fun ShopPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun ShopPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Scaffold(topBar = {
         Surface { Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp)) {
             TextButton(onClick = onBack) { Text("Назад") }
