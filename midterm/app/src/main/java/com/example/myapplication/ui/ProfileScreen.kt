@@ -1,6 +1,9 @@
 package com.example.myapplication.ui
 
 import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import com.example.myapplication.BuildConfig
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -40,15 +43,42 @@ fun ProfileScreen(
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         notifications = NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
+    // Android 17 protects local servers separately from public internet access.
+    val localBackend = android.net.Uri.parse(BuildConfig.BACKEND_URL).host in
+        setOf("10.0.2.2", "localhost", "127.0.0.1")
+    fun hasBackendPermission() = Build.VERSION.SDK_INT < 37 || !localBackend ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+    var backendAllowed by remember { mutableStateOf(hasBackendPermission()) }
+    val backendPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        backendAllowed = granted
+        if (granted && state.signedIn) onRefresh()
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) notifications = NotificationManagerCompat.from(context).areNotificationsEnabled()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notifications = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                backendAllowed = hasBackendPermission()
+            }
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
     ShopPage("Профиль", onBack) {
+        if (!backendAllowed) {
+            Text("Доступ к локальному серверу", style = MaterialTheme.typography.headlineMedium)
+            Text("Для входа и регистрации Android 17 требует разрешить доступ к backend на вашем компьютере. Это отдельное разрешение, даже когда интернет работает.")
+            Button(onClick = {
+                if (Build.VERSION.SDK_INT >= 37) backendPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            }, modifier = Modifier.fillMaxWidth().testTag("allow_local_backend")) { Text("Разрешить доступ") }
+            TextButton(onClick = {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:${context.packageName}")))
+            }) { Text("Открыть разрешения приложения") }
+            Text("Backend должен быть запущен: python3 backend/server.py")
+            if (state.signedIn) OutlinedButton(onClick = onLogout, enabled = !state.authLoading) { Text("Выйти") }
+            return@ShopPage
+        }
         if (!state.signedIn) {
             var register by rememberSaveable { mutableStateOf(false) }
             var email by rememberSaveable { mutableStateOf("") }

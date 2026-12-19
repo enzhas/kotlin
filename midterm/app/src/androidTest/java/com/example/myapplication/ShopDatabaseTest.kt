@@ -34,6 +34,26 @@ class ShopDatabaseTest {
         } finally { db.close() }
     }
 
+    @Test fun sampleCatalogIsAddedOnceAndPreservesUserData() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, ShopDatabase::class.java).build()
+        try {
+            val dao = db.dao()
+            SampleCatalog.populate(db.openHelper.writableDatabase)
+            val products = dao.products().first()
+            assertEquals(48, products.size)
+            assertEquals(4, products.map { it.category }.toSet().size)
+            assertTrue(products.all { it.price > 0 && it.description.isNotBlank() })
+            val edited = products.first().copy(name = "Saved product")
+            dao.saveProducts(listOf(edited))
+            dao.saveSelection(SelectionEntity(edited.id, true, 2))
+            SampleCatalog.populate(db.openHelper.writableDatabase)
+            assertEquals(48, dao.products().first().size)
+            assertEquals(edited, dao.product(edited.id))
+            assertEquals(SelectionEntity(edited.id, true, 2), dao.selection(edited.id))
+        } finally { db.close() }
+    }
+
     @Test fun databaseSurvivesReopening() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "persistence-test.db"

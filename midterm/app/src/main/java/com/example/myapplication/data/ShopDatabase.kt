@@ -68,6 +68,11 @@ abstract class ShopDatabase : RoomDatabase() {
         }
         fun create(context: Context): ShopDatabase = Room.databaseBuilder(
             context, ShopDatabase::class.java, "shop.db"
-        ).addMigrations(MIGRATION_1_2).build()
+        ).addMigrations(MIGRATION_1_2).addCallback(object : Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                SampleCatalog.populate(db)
+            }
+        }).build()
     }
 }
